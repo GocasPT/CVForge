@@ -49,14 +49,16 @@ class ExperienceRepo:
 
         return result
 
-    def update(self, id: int, experience: Experience) -> Experience:
+    def update(self, id: int, experience: Experience) -> Optional[Experience]:
         existing_experience = self.get_by_id(id)
         if existing_experience:
             for key, value in experience.__dict__.items():
                 if key != '_sa_instance_state':
                     setattr(existing_experience, key, value)
-            self.session.commit()
-            self.session.refresh(existing_experience)
+
+            with self.session.begin() as session:
+                session.refresh(existing_experience)
+
             return existing_experience
         return None
 
