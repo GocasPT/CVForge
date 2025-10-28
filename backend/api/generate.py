@@ -5,6 +5,9 @@ from pydantic import BaseModel, validator
 from pathlib import Path
 import datetime
 import uuid
+from models import Experience
+from models import Project
+from services.rendercv_service import RenderCVService
 from config import settings
 from repositories import ProjectRepo
 from services import (
@@ -36,8 +39,6 @@ class GenerateRequest(BaseModel):
 class GenerateResponse(BaseModel):
     id: str
     success: bool
-    pdf_path: str
-    tex_path: str
     selected_projects: list[dict]
     created_at: str
 
@@ -57,7 +58,7 @@ def generate_cv(data: GenerateRequest):
             # Auto-matching
             matcher = ProjectMatcherService()
             results = matcher.match_projects(data.job_description, top_n=data.top_n)
-            selected_projects = [r["project"] for r in results]
+            selected_projects: list[Project] = [r["project"] for r in results]
             scores = [r["score"] for r in results]
         
         else:
@@ -73,21 +74,33 @@ def generate_cv(data: GenerateRequest):
             )
         
         # === ETAPA 2: Gerar PDF ===
-        pdf_path, tex_path = _generate_pdf_from_projects(
-            projects=selected_projects,
-            template=data.template
-        )
+        # pdf_path, tex_path = _generate_pdf_from_projects(
+        #     projects=selected_projects,
+        #     template=data.template
+        # )
         
+        # === ETAPA 2: Gerar ficheiros: PDG, Typst e PNG ===
+        profile_service = ProfileService(settings.profile_path)
+        profile = profile_service.load_profile()
+        if not profile:
+            raise ValueError("Profile not found")
+
+        selected_experiences: list[Experience] = []
+
+        render_cv = RenderCVService()
+        rendercv_dict = render_cv.data_to_model(profile, selected_experiences, selected_projects)
+        result = render_cv.build(rendercv_dict)
+        if result is list:
+            raise ValueError("Failed to create PDF")
+
         # === ETAPA 3: Salvar metadata ===
         cv_id = str(uuid.uuid4())
         meta = {
             "id": cv_id,
-            "pdf_path": str(pdf_path),
-            "tex_path": str(tex_path),
             "selected_projects": [
                 {
-                    "id": proj.get("id"),
-                    "title": proj.get("title"),
+                    "id": proj.id,
+                    "title": proj.title,
                     "score": float(score)
                 }
                 for proj, score in zip(selected_projects, scores)
@@ -139,22 +152,23 @@ def download_cv_file(id: str):
 
 # === FUNÇÕES AUXILIARES (adiciona no final) ===
 
-def _get_projects_by_ids(project_ids: list[int]) -> list[dict]:
+def _get_projects_by_ids(project_ids: list[int]) -> list[Project]:
     """Busca projetos por IDs no DB"""
     repo = ProjectRepo()
     projects = []
     
     for pid in project_ids:
-        project = repo.get_by_id(pid)
-        if project:
-            projects.append({
-                "id": project.id,
-                "title": project.title,
-                "description": project.description,
-                "technologies": project.technologies,
-                "achievements": project.achievements,
-                # ... outros campos
-            })
+        proj = repo.get_by_id(pid)
+        if proj:
+            # projects.append({
+            #     "id": project.id,
+            #     "title": project.title,
+            #     "description": project.description,
+            #     "technologies": project.technologies,
+            #     "achievements": project.achievements,
+            #     # ... outros campos
+            # })
+            projects.append(proj)
     
     return projects
 
