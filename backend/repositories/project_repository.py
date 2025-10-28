@@ -55,9 +55,18 @@ class ProjectRepo:
 
         return result
 
-    def update(self, id: int, project: Project) -> Project:
-        #TODO: find project → update project → return updated project
-        return project
+    def update(self, id: int, project: Project) -> Optional[Project]:
+        existing_project = self.get_by_id(id)
+        if existing_project:
+            for key, value in project.__dict__.items():
+                if key != '_sa_instance_state':
+                    setattr(existing_project, key, value)
+
+            with self.session.begin() as session:
+                session.refresh(existing_project)
+
+            return existing_project
+        return None
 
     def delete(self, id: int) -> bool:
         stmt = select(Project).where(Project.id == id)
